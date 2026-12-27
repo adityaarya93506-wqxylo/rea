@@ -1,4 +1,5 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
 
 const PORT = process.env.PORT || 10000;
 const BASE = `/${process.env.MCP_SECRET}/view`;
@@ -71,8 +72,8 @@ const HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content
 <script>
 const $=(i)=>document.getElementById(i), s=$("s");
 const act=async(a)=>{const r=await fetch("view/act",{method:"POST",body:JSON.stringify(a)});if(!r.ok)alert(await r.text())};
-const shot=()=>{s.src="view/shot?"+Date.now()};
-s.onload=s.onerror=()=>setTimeout(shot,1500);
+let h="";
+const shot=async()=>{if(!document.hidden){try{const r=await fetch("view/shot?h="+h);if(r.status===200){const b=await r.blob();h=r.headers.get("x-hash");URL.revokeObjectURL(s.src);s.src=URL.createObjectURL(b)}}catch{}}setTimeout(shot,2000)};
 s.onclick=(e)=>{const k=${W}/s.clientWidth;act({t:"click",x:e.offsetX*k,y:e.offsetY*k})};
 $("go").onclick=()=>act({t:"go",url:$("u").value.trim()});
 $("ty").onclick=()=>{act({t:"type",text:$("x").value});$("x").value=""};
@@ -98,9 +99,12 @@ http.createServer(async (req, res) => {
     }
     if (path === `${BASE}/shot`) {
       await connect();
-      const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 80 });
-      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
-      return res.end(Buffer.from(data, "base64"));
+      const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 65 });
+      const img = Buffer.from(data, "base64");
+      const hash = createHash("sha1").update(img).digest("hex");
+      if (req.url.endsWith(`?h=${hash}`)) return res.writeHead(204).end();
+      res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "x-hash": hash });
+      return res.end(img);
     }
     if (path === `${BASE}/act` && req.method === "POST") {
       let body = "";
