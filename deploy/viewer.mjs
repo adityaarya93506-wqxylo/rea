@@ -22,7 +22,10 @@ async function connect() {
     waiting.delete(m.id);
   };
   cur = { id: page.id, ws };
-  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: true });
+  await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 2, mobile: true });
+  const v = await (await fetch(`${CDP}/json/version`)).json();
+  const major = v.Browser.split("/")[1].split(".")[0];
+  await send("Emulation.setUserAgentOverride", { userAgent: `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Mobile Safari/537.36` });
 }
 
 function send(method, params = {}) {
@@ -95,7 +98,7 @@ http.createServer(async (req, res) => {
     }
     if (path === `${BASE}/shot`) {
       await connect();
-      const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 50 });
+      const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 80 });
       res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
       return res.end(Buffer.from(data, "base64"));
     }
