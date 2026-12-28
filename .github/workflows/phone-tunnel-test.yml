@@ -22,6 +22,10 @@ jobs:
           for i in $(seq 1 90); do LINK=$(grep -o 'https://[^ ]*/mcp' start.log | head -1); [ -n "$LINK" ] && break; sleep 1; done
           [ -n "$LINK" ] || { cat start.log; tail rea/sg.log rea/cf.log; exit 1; }
           echo "tunnel up"
+          BASE=${LINK%/*/mcp}
+          UP=no
+          for i in $(seq 1 60); do curl -fsS -m 5 "$BASE/healthz" >/dev/null 2>&1 && { UP=yes; break; }; sleep 2; done
+          echo "public healthz reachable: $UP (after ~$((i*2))s)"
           H=(-H 'content-type: application/json' -H 'accept: application/json, text/event-stream')
           curl -sS -m 40 -D h.txt -o b.txt -X POST "$LINK" "${H[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
           echo "--- initialize:"; grep -i -E '^(HTTP|content-type)' h.txt; head -c 300 b.txt; echo
