@@ -24,6 +24,10 @@ jobs:
           curl -fsSL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
           printf '#!/bin/sh\nexec java -jar "%s/apktool.jar" "$@"\n' "$PWD" > apktool
           chmod +x apktool
+          curl -fsSL -o hermes-decomp.tar.gz https://github.com/SymbioticSec/hermes-decomp/releases/download/v0.2.4/hermes-decomp-v0.2.4-linux-x86_64.tar.gz
+          echo '6e070410432575698657b38d3497f66fd91c0c00f63880d6776703d81d99b5ac  hermes-decomp.tar.gz' | sha256sum -c -
+          tar -xzf hermes-decomp.tar.gz
+          chmod +x hermes-decomp
       - name: Analyze
         env:
           APK_URL: ${{ inputs.apk_url }}
@@ -55,9 +59,12 @@ jobs:
             file "$BUNDLE" | tee -a report/js-bundle-filetype.txt
             echo "first 16 bytes (hex):" | tee -a report/js-bundle-filetype.txt
             head -c 16 "$BUNDLE" | xxd | tee -a report/js-bundle-filetype.txt
-            run "javascript bundle analysis (help)" rea analyze-javascript-application --help
-            run "javascript bundle analysis (direct)" rea analyze-javascript-application "$PWD/$BUNDLE" --json | tee report/js-bundle-direct.json
-            run "javascript bundle analysis (dir+source)" rea analyze-javascript-application "$PWD/extracted" --source "${BUNDLE#extracted/}" --json | tee report/js-bundle-dirsource.json
+            run "hermes bundle decompile" ./hermes-decomp decompile "$BUNDLE" -o report/bundle-decompiled.js
+            if [ -f report/bundle-decompiled.js ]; then
+              wc -l report/bundle-decompiled.js
+              echo "=== URLs / hostnames found in decompiled bundle ===" | tee report/bundle-urls.txt
+              grep -Eo "https?://[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]+" report/bundle-decompiled.js | sort -u | tee -a report/bundle-urls.txt
+            fi
           fi
 
           echo "=== native libraries (.so), if any ==="
