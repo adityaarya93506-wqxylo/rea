@@ -28,8 +28,8 @@ jobs:
         run: |
           mkdir report
           curl -fL --proto =https --proto-redir =https --max-filesize 300000000 -o app.apk "$APK_URL"
-          rea inspect-android-package "$PWD/app.apk" --detail summary --json > report/package.json || { cat report/package.json; exit 1; }
-          rea inspect-apk-signature "$PWD/app.apk" --detail summary --json > report/signature.json || cat report/signature.json
+          rea inspect-android-package "$PWD/app.apk" --json > report/package.json || { cat report/package.json; exit 1; }
+          rea inspect-apk-signature "$PWD/app.apk" --json > report/signature.json || cat report/signature.json
           head -c 3000 report/package.json
       - uses: actions/upload-artifact@v4
         if: always()
