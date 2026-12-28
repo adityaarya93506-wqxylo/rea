@@ -33,11 +33,26 @@ jobs:
           mkdir report
           curl -fL --proto =https --proto-redir =https --max-filesize 300000000 -o app.apk "$APK_URL"
           run() { echo "=== $1 ==="; shift; "$@" || echo "(failed, see above)"; }
+
+          run "setup check (doctor)" rea doctor --json
+          run "providers available" rea providers --json
+          run "capabilities available" rea capabilities --json
+
+          run "archive inventory (zip entries)" rea inspect-artifact "$PWD/app.apk" --json | tee report/archive-inventory.json
           run "package summary" rea inspect-android-package "$PWD/app.apk" --json | tee report/package.json
           run "signature" rea inspect-apk-signature "$PWD/app.apk" --json | tee report/signature.json
           run "apktool readiness" rea inspect-apktool-client --json | tee report/apktool-client.json
-          run "resources decode" rea decode-android-resources "$PWD/app.apk" --no-strings --json | tee report/resources.json
+          run "resources decode (full)" rea decode-android-resources "$PWD/app.apk" --include-resource-ids --json | tee report/resources.json
           run "flutter build id" rea identify-flutter-build "$PWD/app.apk" --json | tee report/flutter-build.json
+          run "dart AOT snapshot" rea inspect-dart-aot "$PWD/app.apk" --json | tee report/dart-aot.json
+          run "extract archive contents" rea extract-artifact "$PWD/app.apk" --output-root "$PWD/extracted" --json | tee report/extracted.json
+
+          echo "=== native libraries (.so), if any ===" 
+          find extracted -name '*.so' 2>/dev/null | while read -r lib; do
+            echo "--- $lib ---"
+            run "native lib inventory: $lib" rea inspect-artifact "$lib" --json
+            run "go binary check: $lib" rea inspect-go-binary "$lib" --json
+          done | tee report/native-libs.json
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: rea-report, path: report, retention-days: 7 }
