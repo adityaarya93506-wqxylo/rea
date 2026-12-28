@@ -1,0 +1,52 @@
+name: Relay test
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELAY_HOST: rea-relay-test.adityaarya93506.workers.dev
+      TUNNEL_KEY: 7114dd4f362ae2ca2a522c98ecf9bcfb16ed1cee920f0472
+      MCP_SECRET: 08e0dcbc32103c4ff6c8adf2d84b1d72463f517672dc505d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install
+        run: |
+          mkdir rea && cd rea
+          npm install --prefix . rea-agents@6.8.0 supergateway@3.4.3 ws@8.18.0
+          cp ../phone/tunnel.mjs .
+      - name: Check relay before phone connects
+        run: |
+          URL=https://$RELAY_HOST/$MCP_SECRET/mcp
+          for i in $(seq 1 30); do CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST "$URL" -H 'content-type: application/json' -d '{}'); [ "$CODE" = 503 ] && break; sleep 3; done
+          echo "offline (phone not connected) -> $CODE (expect 503)"
+          echo "wrong path -> $(curl -s -m 10 -o /dev/null -w '%{http_code}' https://$RELAY_HOST/nope/mcp) (expect 404)"
+          echo "ws without key -> $(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Upgrade: websocket' -H 'Connection: Upgrade' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' https://$RELAY_HOST/_connect) (expect 403)"
+      - name: Start REA and tunnel client
+        working-directory: rea
+        run: |
+          nohup node_modules/.bin/supergateway --stdio "node_modules/.bin/rea mcp" --outputTransport streamableHttp --stateful --sessionTimeout 600000 --port 8001 --streamableHttpPath /$MCP_SECRET/mcp --healthEndpoint /healthz > sg.log 2>&1 &
+          RELAY_URL=wss://$RELAY_HOST/_connect LOCAL_PORT=8001 nohup node tunnel.mjs > tun.log 2>&1 &
+          sleep 10; cat tun.log
+      - name: Call MCP through the relay
+        working-directory: rea
+        run: |
+          URL=https://$RELAY_HOST/$MCP_SECRET/mcp
+          H=(-H 'content-type: application/json' -H 'accept: application/json, text/event-stream')
+          curl -sS -m 40 -D h.txt -o b.txt -X POST "$URL" "${H[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
+          echo "--- initialize:"; grep -i -E '^(HTTP|content-type)' h.txt; head -c 200 b.txt; echo
+          SID=$(grep -i '^mcp-session-id:' h.txt | awk '{print $2}' | tr -d '\r')
+          curl -sS -m 20 -o /dev/null -X POST "$URL" "${H[@]}" -H "mcp-session-id: $SID" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          curl -sS -m 60 -D h2.txt -o b2.txt -X POST "$URL" "${H[@]}" -H "mcp-session-id: $SID" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+          echo "--- tools/list:"; grep -i -E '^(HTTP|content-type)' h2.txt
+          python3 - <<'PY'
+          import json
+          raw = open("b2.txt").read()
+          line = next((l[5:].strip() for l in raw.splitlines() if l.startswith("data:")), raw)
+          print("TOOL_COUNT", len(json.loads(line)["result"]["tools"]))
+          PY
+          echo "--- SSE GET stream:"
+          curl -sS -m 6 -D - -o /dev/null -H 'accept: text/event-stream' -H "mcp-session-id: $SID" "$URL" | grep -i -E '^(HTTP|content-type)' || true
+          echo "--- tunnel log:"; tail -3 tun.log
