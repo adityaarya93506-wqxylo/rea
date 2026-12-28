@@ -16,26 +16,28 @@ jobs:
         with: { node-version: 24 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
-      - name: Install REA and JADX
+      - name: Install REA, JADX and Apktool
         run: |
           npm install -g rea-agents@6.8.0
           curl -fsSL -o jadx.jar https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.7.1/jadx-headless-mcp-0.7.1-all.jar
           echo '6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75  jadx.jar' | sha256sum -c -
+          curl -fsSL -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+          printf '#!/bin/sh\nexec java -jar "%s/apktool.jar" "$@"\n' "$PWD" > apktool
+          chmod +x apktool
       - name: Analyze
         env:
           APK_URL: ${{ inputs.apk_url }}
           REA_JADX_MCP_JAR: ${{ github.workspace }}/jadx.jar
+          REA_APKTOOL_COMMAND: ${{ github.workspace }}/apktool
         run: |
           mkdir report
           curl -fL --proto =https --proto-redir =https --max-filesize 300000000 -o app.apk "$APK_URL"
-          rea inspect-android-package "$PWD/app.apk" --json > report/package.json || { cat report/package.json; exit 1; }
-          rea inspect-apk-signature "$PWD/app.apk" --json > report/signature.json || cat report/signature.json
-          head -c 3000 report/package.json
-          rea inspect-artifact "$PWD/app.apk" --json > report/artifact.json || true
-          rea identify-flutter-build "$PWD/app.apk" --json > report/flutter.json || true
-          echo FLUTTER; head -c 1200 report/flutter.json; echo
-          echo SIGN; head -c 3000 report/signature.json; echo
-          echo LIBS; unzip -Z1 app.apk | grep -E '^(lib|assets)/' | head -40
+          run() { echo "=== $1 ==="; shift; "$@" || echo "(failed, see above)"; }
+          run "package summary" rea inspect-android-package "$PWD/app.apk" --json | tee report/package.json
+          run "signature" rea inspect-apk-signature "$PWD/app.apk" --json | tee report/signature.json
+          run "apktool readiness" rea inspect-apktool-client --json | tee report/apktool-client.json
+          run "resources decode" rea decode-android-resources "$PWD/app.apk" --no-strings --json | tee report/resources.json
+          run "flutter build id" rea identify-flutter-build "$PWD/app.apk" --json | tee report/flutter-build.json
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: rea-report, path: report, retention-days: 7 }
