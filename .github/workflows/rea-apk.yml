@@ -31,6 +31,11 @@ jobs:
           rea inspect-android-package "$PWD/app.apk" --json > report/package.json || { cat report/package.json; exit 1; }
           rea inspect-apk-signature "$PWD/app.apk" --json > report/signature.json || cat report/signature.json
           head -c 3000 report/package.json
+          rea inspect-artifact "$PWD/app.apk" --json > report/artifact.json || true
+          rea identify-flutter-build "$PWD/app.apk" --json > report/flutter.json || true
+          echo FLUTTER; head -c 1200 report/flutter.json; echo
+          echo SIGN; head -c 3000 report/signature.json; echo
+          echo LIBS; unzip -Z1 app.apk | grep -E '^(lib|assets)/' | head -40
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: rea-report, path: report, retention-days: 7 }
