@@ -48,6 +48,18 @@ jobs:
           unzip -q -o app.apk -d extracted
           run "extract-artifact info" rea extract-artifact "$PWD/app.apk" --json | tee report/extracted.json
 
+          echo "=== javascript bundle: raw file-type check (no Rea) ===" | tee report/js-bundle-filetype.txt
+          BUNDLE=$(find extracted -iname '*.bundle' 2>/dev/null | head -n1)
+          echo "bundle path: $BUNDLE" | tee -a report/js-bundle-filetype.txt
+          if [ -n "$BUNDLE" ]; then
+            file "$BUNDLE" | tee -a report/js-bundle-filetype.txt
+            echo "first 16 bytes (hex):" | tee -a report/js-bundle-filetype.txt
+            head -c 16 "$BUNDLE" | xxd | tee -a report/js-bundle-filetype.txt
+            run "javascript bundle analysis (help)" rea analyze-javascript-application --help
+            run "javascript bundle analysis (direct)" rea analyze-javascript-application "$PWD/$BUNDLE" --json | tee report/js-bundle-direct.json
+            run "javascript bundle analysis (dir+source)" rea analyze-javascript-application "$PWD/extracted" --source "${BUNDLE#extracted/}" --json | tee report/js-bundle-dirsource.json
+          fi
+
           echo "=== native libraries (.so), if any ==="
           find extracted -name '*.so' 2>/dev/null | while read -r lib; do
             echo "--- $lib ---"
