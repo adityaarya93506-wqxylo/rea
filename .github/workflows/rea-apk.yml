@@ -42,10 +42,11 @@ jobs:
           run "package summary" rea inspect-android-package "$PWD/app.apk" --json | tee report/package.json
           run "signature" rea inspect-apk-signature "$PWD/app.apk" --json | tee report/signature.json
           run "apktool readiness" rea inspect-apktool-client --json | tee report/apktool-client.json
-          run "resources decode (full)" rea decode-android-resources "$PWD/app.apk" --include-resource-ids --json | tee report/resources.json
+          run "resources decode (full)" rea decode-android-resources "$PWD/app.apk" --json | tee report/resources.json
           run "flutter build id" rea identify-flutter-build "$PWD/app.apk" --json | tee report/flutter-build.json
           run "dart AOT snapshot" rea inspect-dart-aot "$PWD/app.apk" --json | tee report/dart-aot.json
-          run "extract archive contents" rea extract-artifact "$PWD/app.apk" --output-root "$PWD/extracted" --json | tee report/extracted.json
+          rea extract-artifact --help > report/extract-help.txt 2>&1; cat report/extract-help.txt
+          run "extract archive contents" rea extract-artifact "$PWD/app.apk" --output "$PWD/extracted" --json | tee report/extracted.json
 
           echo "=== native libraries (.so), if any ===" 
           find extracted -name '*.so' 2>/dev/null | while read -r lib; do
