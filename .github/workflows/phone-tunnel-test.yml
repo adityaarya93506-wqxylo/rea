@@ -1,0 +1,38 @@
+name: Phone tunnel test
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Setup like phone
+        run: |
+          mkdir rea && cd rea
+          npm install --prefix . rea-agents@6.8.0 supergateway@3.4.3
+          head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > secret
+          curl -fsSL -o cf.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i cf.deb
+      - name: Run start.sh and call MCP through public tunnel
+        run: |
+          REA_HOME=$PWD/rea bash phone/start.sh > start.log 2>&1 &
+          LINK=""
+          for i in $(seq 1 90); do LINK=$(grep -o 'https://[^ ]*/mcp' start.log | head -1); [ -n "$LINK" ] && break; sleep 1; done
+          [ -n "$LINK" ] || { cat start.log; tail rea/sg.log rea/cf.log; exit 1; }
+          echo "tunnel up"
+          H=(-H 'content-type: application/json' -H 'accept: application/json, text/event-stream')
+          curl -sS -m 40 -D h.txt -o b.txt -X POST "$LINK" "${H[@]}" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
+          echo "--- initialize:"; grep -i -E '^(HTTP|content-type)' h.txt; head -c 300 b.txt; echo
+          SID=$(grep -i '^mcp-session-id:' h.txt | awk '{print $2}' | tr -d '\r')
+          curl -sS -m 20 -o /dev/null -X POST "$LINK" "${H[@]}" -H "mcp-session-id: $SID" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          curl -sS -m 60 -D h2.txt -o b2.txt -X POST "$LINK" "${H[@]}" -H "mcp-session-id: $SID" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+          echo "--- tools/list:"; grep -i -E '^(HTTP|content-type)' h2.txt
+          python3 - <<'PY'
+          import json
+          raw = open("b2.txt").read()
+          line = next((l[5:].strip() for l in raw.splitlines() if l.startswith("data:")), raw)
+          print("TOOL_COUNT", len(json.loads(line)["result"]["tools"]))
+          PY
+          echo "--- server logs (tail):"; tail -3 rea/sg.log
