@@ -1,0 +1,66 @@
+#!/bin/sh
+# Extra tools for REA, installed on demand so the app itself stays small.
+#   rea-tools install   Java, Ghidra, JADX, Apktool and GDB (needs about 2 GB free, run it on Wi-Fi)
+#   rea-tools status    prints "installed" or "missing"
+# Safe to run again: it picks up where a broken download stopped.
+T=/opt/rea
+ok() { [ -x /opt/jre21/bin/java ] && [ -d /opt/ghidra ] && [ -f "$T/jadx.jar" ] && [ -f "$T/apktool.jar" ]; }
+case "$1" in
+  status) ok && echo installed || echo missing; exit 0 ;;
+  install) ;;
+  *) echo "Use: rea-tools install | status"; exit 1 ;;
+esac
+if ok; then echo "Extra tools are already installed."; exit 0; fi
+
+# Download with retries; a half-finished file is resumed, not started again.
+dl() {
+  n=0
+  while [ $n -lt 6 ]; do
+    curl -fSL -C - --retry 3 --retry-delay 3 -o "$2" "$1" && return 0
+    n=$((n + 1)); echo "Download interrupted, trying again ($n/6)..."; sleep 4
+  done
+  echo "Could not download $1"; return 1
+}
+fail() { echo; echo "STOPPED: $1"; echo "Check the internet and run:  rea-tools install"; exit 1; }
+
+mkdir -p "$T"
+cd /tmp || exit 1
+echo "Installing extra tools for REA (about 1 GB). Keep the app open."
+
+echo "[1/5] Java"
+dl https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.9%2B10/OpenJDK21U-jre_aarch64_linux_hotspot_21.0.9_10.tar.gz jre.tar.gz || fail "Java download"
+echo '1d041073c65e834bdb4da732485a54ff829859dcd1549e7992f15bd73341be29  jre.tar.gz' | sha256sum -c - || { rm -f jre.tar.gz; fail "Java file was damaged"; }
+rm -rf /opt/jre21; mkdir -p /opt/jre21
+tar -xzf jre.tar.gz --strip-components=1 -C /opt/jre21 || fail "Java unpack"
+rm -f jre.tar.gz
+
+echo "[2/5] Ghidra (the big one)"
+dl https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip ghidra.zip || fail "Ghidra download"
+unzip -tq ghidra.zip >/dev/null || { rm -f ghidra.zip; fail "Ghidra file was damaged"; }
+rm -rf /opt/ghidra /opt/ghidra_*
+unzip -q ghidra.zip -d /opt || fail "Ghidra unpack"
+rm -f ghidra.zip
+mv /opt/ghidra_* /opt/ghidra
+chmod +x /opt/ghidra/support/*.sh /opt/ghidra/ghidraRun
+
+echo "[3/5] JADX"
+dl https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.7.1/jadx-headless-mcp-0.7.1-all.jar "$T/jadx.jar" || fail "JADX download"
+echo "6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75  $T/jadx.jar" | sha256sum -c - || { rm -f "$T/jadx.jar"; fail "JADX file was damaged"; }
+
+echo "[4/5] Apktool"
+dl https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar "$T/apktool.jar" || fail "Apktool download"
+printf '#!/bin/sh\nexec /opt/jre21/bin/java -jar /opt/rea/apktool.jar "$@"\n' > "$T/apktool"
+chmod +x "$T/apktool"
+
+echo "[5/5] GDB (optional)"
+(
+  n=0
+  while [ $n -lt 3 ]; do
+    apt-get update && break
+    rm -rf /var/lib/apt/lists/*; n=$((n + 1)); sleep 3
+  done
+  apt-get install -y --no-install-recommends gdb
+) || echo "GDB could not be installed now. It is optional. Later: apt-get update && apt-get install gdb"
+
+echo
+echo "Done. Stop REA and Start it again once so it picks the tools up."
